@@ -1,0 +1,41 @@
+# Copy to /etc/deploy-hook/apps.yaml (owner root:deploy-hook, mode 0640).
+# Validate with: deploy-hook check-config
+# Apply changes with: systemctl reload deploy-hook
+
+defaults:
+  tag: latest
+  deploy_timeout_seconds: 300
+  stop_timeout_seconds: 20
+  keep_images: 2
+  restart_policy: unless-stopped
+  health_check:
+    type: running           # http | running | none
+    path: /health
+    timeout_seconds: 60
+    interval_seconds: 2
+
+apps:
+  my-api:
+    repository: my-api              # DOCR repo name
+    container_name: my-api          # defaults to the app name
+    ports: ["127.0.0.1:8001:8000"]
+    env_file: /etc/deploy-hook/env/my-api.env
+    volumes: ["/srv/my-api/data:/data"]
+    network: web
+    labels: {}
+    # Allowed: --init, --read-only, and --flag=value for --add-host, --cap-drop,
+    # --cpu-shares, --cpus, --dns, --env, --hostname, --log-driver, --log-opt, --memory,
+    # --memory-reservation, --memory-swap, --pids-limit, --shm-size, --stop-signal,
+    # --stop-timeout, --tmpfs, --ulimit, --user, --workdir
+    extra_args: ["--memory=512m", "--init"]
+    health_check:
+      type: http
+      port: 8001                    # host port to probe on 127.0.0.1
+      path: /health
+    token_env: DEPLOY_TOKEN_MY_API  # optional per-app token (set in deploy-hook.env)
+
+  worker:
+    repository: my-worker
+    health_check:
+      type: running
+      timeout_seconds: 15

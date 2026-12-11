@@ -1,0 +1,71 @@
+[Unit]
+Description=deploy-hook (container deployment webhook API)
+Documentation=file:///opt/deploy-hook/SPEC.md
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=notify
+User=deploy-hook
+Group=deploy-hook
+SupplementaryGroups=docker
+
+WorkingDirectory=/opt/deploy-hook
+EnvironmentFile=/etc/deploy-hook/deploy-hook.env
+Environment=PYTHONUNBUFFERED=1
+Environment=DEPLOY_HOOK_CONFIG=/etc/deploy-hook/apps.yaml
+# doctl and docker write credentials/config under HOME; keep them in the state dir.
+Environment=HOME=/var/lib/deploy-hook
+Environment=DOCKER_CONFIG=/var/lib/deploy-hook/.docker
+Environment=PATH=/opt/deploy-hook/.venv/bin:/usr/local/bin:/usr/bin:/bin
+
+# --timeout must exceed the largest deploy_timeout_seconds in apps.yaml;
+# --graceful-timeout lets in-flight deploys finish on stop/reload.
+ExecStart=/opt/deploy-hook/.venv/bin/gunicorn \
+    --workers 2 \
+    --bind 127.0.0.1:8080 \
+    --timeout 420 \
+    --graceful-timeout 360 \
+    --access-logfile - \
+    --error-logfile - \
+    'deploy_hook:create_app()'
+# Validate first so a bad apps.yaml fails the reload instead of the workers.
+# SIGHUP makes gunicorn restart workers, which reloads apps.yaml.
+ExecReload=/opt/deploy-hook/.venv/bin/deploy-hook check-config
+ExecReload=/bin/kill -HUP $MAINPID
+KillMode=mixed
+TimeoutStopSec=400
+Restart=on-failure
+RestartSec=5
+
+# /var/lib/deploy-hook (state, locks, history, docker/doctl config)
+StateDirectory=deploy-hook
+StateDirectoryMode=0750
+ConfigurationDirectory=deploy-hook
+ConfigurationDirectoryMode=0750
+
+# Hardening. Docker group membership is effectively root on the host, so
+# these limit what the API process itself can do outside of the docker socket.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target
